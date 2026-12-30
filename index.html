@@ -1,0 +1,149 @@
+<!doctype html><html lang="hi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2874f0"><title>Mini Bazaar — Jui Khurd</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self';img-src 'self' https: data:;style-src 'unsafe-inline';script-src 'self' 'unsafe-inline';connect-src 'self' https://nqxosywsadcdwaznsntr.supabase.co https://api.ipify.org">
+<style>
+:root{--b:#2874f0;--bg:#f1f3f6;--c:#fff;--t:#212121;--m:#6b7280;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1218;--c:#1b2029;--t:#eef;--m:#9aa3b2;color-scheme:dark}}
+*{box-sizing:border-box;margin:0}body{font:15px system-ui,"Noto Sans Devanagari",sans-serif;background:var(--bg);color:var(--t);padding-bottom:84px}
+header{position:sticky;top:0;z-index:2;background:var(--b);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;display:grid;gap:8px}.own header{background:#ff9b05}.own #q{display:none}
+header b{font-size:21px;font-style:italic}a{color:inherit;text-decoration:none}
+input,select,button{font:inherit;color:var(--t);background:var(--c);border:1px solid #8886;border-radius:6px;padding:10px;width:100%;min-width:0}
+button{width:auto;font-weight:700;cursor:pointer}.p,.w,.y{border:0;color:#fff;background:#fb641b;text-align:center;border-radius:6px;padding:12px;font-weight:700;display:block}.w{background:#128c4a}.y{background:#e08a00}
+main{max-width:760px;margin:auto;padding:8px;display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}form,.card{background:var(--c);border-radius:8px;padding:10px;display:grid;gap:6px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}@media(min-width:600px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.ph{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;background:#8882;display:grid;place-items:center;font-size:56px}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.sc{flex-wrap:nowrap;overflow-x:auto}.sc button{flex:none;border-radius:20px}.f{flex:1}
+.g{color:#2e8b3d}.r{color:#e0372b}.m{color:var(--m);font-size:13px}.on{background:var(--b);color:#fff}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.tiles a{background:var(--c);border-radius:16px;padding:16px 4px;text-align:center;font-weight:700}.tiles i{display:block;font-size:42px;font-style:normal}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--c);border-top:1px solid #8884;padding-bottom:env(safe-area-inset-bottom);z-index:2}nav a{flex:1;text-align:center;padding:6px;font-size:12px}nav i{display:block;font-size:22px;font-style:normal}
+.msg{padding:8px 12px;border-radius:10px;max-width:85%;white-space:pre-wrap;background:var(--c);justify-self:start}.me{background:#d9fdd3;color:#111;justify-self:end}
+#toast{position:fixed;bottom:90px;left:12px;right:12px;background:#222;color:#fff;padding:12px;border-radius:8px;text-align:center;z-index:5}#toast:empty{display:none}
+@media print{header,nav,.noprint{display:none!important}}
+</style></head><body>
+<header><a href="#home"><b>Mini Bazaar</b> 🛍️</a><input id="q" type="search" placeholder="🔍 कपड़े, रंग या साइज़ खोजें" aria-label="खोजें"></header>
+<main id="app">⏳</main><nav></nav><div id="toast" role="status"></div>
+<script>
+'use strict';
+const SB='https://nqxosywsadcdwaznsntr.supabase.co',KEY='sb_publishable_Pco6YJbMhN92zN1kVVLwhw_d72Fxp6Y';
+const SHOP_WA=''; // दुकान का 10 अंकों वाला WhatsApp नंबर यहाँ लिखें (या ओनर पैनल → सेटिंग)
+const $=s=>document.querySelector(s),app=$('#app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const load=(k,d=null)=>{try{return JSON.parse(localStorage['mb_'+k])??d}catch{return d}};
+const save=(k,v)=>{try{localStorage['mb_'+k]=JSON.stringify(v)}catch{toast('फ़ोन की स्टोरेज भर गई है')}};
+const R=n=>'₹'+Math.round(n||0).toLocaleString('en-IN');
+const toast=t=>{$('#toast').textContent=t;clearTimeout(toast.i);toast.i=setTimeout(()=>$('#toast').textContent='',3500)};
+let D=load('shop',{products:[],offers:[],set:{}}),cart=load('cart',[]),cat='',q='',online=true,lines=[],done=null,busy=false;
+let chat=[['bot','राम राम जी! 🙏 मैं Golu, दुकान का AI सहायक। कपड़े का नाम, साइज़ या डिलीवरी पूछिए।']];
+async function api(path,o={},tok){const r=await fetch(SB+path,{...o,headers:{apikey:KEY,authorization:'Bearer '+(tok||KEY),'content-type':'application/json',...o.headers}});const t=await r.text();let j;try{j=t?JSON.parse(t):null}catch{}if(!r.ok)throw Error(j?.message||j?.msg||j?.error_description||'सर्वर त्रुटि '+r.status);return j}
+const rpc=(fn,body)=>api('/rest/v1/rpc/'+fn,{method:'POST',body:JSON.stringify(body)});
+async function auth(body,grant='password'){const r=await api('/auth/v1/token?grant_type='+grant,{method:'POST',body:JSON.stringify(body)});save('auth',{a:r.access_token,r:r.refresh_token,x:Date.now()+r.expires_in*1000})}
+async function token(){let a=load('auth');if(!a)throw Error('पहले लॉगिन करें');if(Date.now()>a.x-60000){await auth({refresh_token:a.r},'refresh_token');a=load('auth')}return a.a}
+async function refresh(){try{const own=location.hash.startsWith('#owner')&&load('auth'),t=own?await token():null;
+const [p,o,s]=await Promise.all(['mb_products?select=*&order=id.desc'+(own?'':'&visible_online=eq.true'),'mb_offers?select=*&active=eq.true','mb_settings?select=key,value'].map(u=>api('/rest/v1/'+u,{},t)));
+D={products:p,offers:o,set:Object.fromEntries(s.map(x=>[x.key,x.value]))};for(const [id,z,d] of load('queue',[]))local(id,z,d);save('shop',D);online=true}catch(e){online=false}}
+/* स्टॉक */
+const sizes=p=>p.size_stock?.length?p.size_stock:String(p.size||'Free').split(/[,\/]+/).map(s=>({size:s.trim(),qty:+p.qty||0}));
+const total=p=>p.size_stock?.length?p.size_stock.reduce((a,z)=>a+ +z.qty,0):+p.qty||0;
+const left=(p,z)=>+(sizes(p).find(x=>x.size===z)?.qty||0);
+const find=id=>D.products.find(p=>p.id==id);
+const img=(p,u=p.photo_urls?.[0])=>/^(https:|data:image\/)/.test(u)?`<img class="ph" loading="lazy" src="${esc(u)}" alt="${esc(p.name)}">`:'<div class="ph">👕</div>';
+function change(p,z,d){const ss=p.size_stock?.length?p.size_stock.map(x=>x.size===z?{...x,qty:Math.max(0,+x.qty+d)}:x):p.size_stock;return{size_stock:ss,qty:ss?.length?total({size_stock:ss}):Math.max(0,+p.qty+d)}}
+function local(id,z,d){const p=find(id);if(p)Object.assign(p,change(p,z,d))}
+async function write(path,method,body){const r=await api('/rest/v1/'+path,{method,body:JSON.stringify(body),headers:{Prefer:'return=representation,resolution=merge-duplicates'}},await token());if(!r?.length)throw Error('अनुमति नहीं मिली — owner-setup.sql चलाएँ');return r}
+function move(id,z,d){local(id,z,d);save('shop',D);save('queue',[...load('queue',[]),[id,z,d]]);flush()}
+async function flush(){if(busy||!navigator.onLine||!load('auth'))return;busy=true;try{let x;while(x=load('queue',[])[0]){const[p]=await api('/rest/v1/mb_products?select=*&id=eq.'+x[0],{},await token());if(p)await write('mb_products?id=eq.'+x[0],'PATCH',change(p,x[1],x[2]));save('queue',load('queue',[]).slice(1))}}catch(e){toast('स्टॉक सिंक बाकी: '+e.message)}busy=false}
+/* ग्राहक */
+const wa=(text,num)=>{const n=String(num??(D.set.whatsappNumber||SHOP_WA)).replace(/\D/g,'').slice(-10);return`https://wa.me/${n.length===10?'91'+n:''}?text=${encodeURIComponent(text)}`};
+const card=p=>{const n=total(p),off=p.mrp>p.sell_price?Math.round(100-p.sell_price*100/p.mrp):0;return`<a class="card" href="#p/${+p.id}">${img(p)}<span>${esc(p.name)}</span><span><b>${R(p.sell_price)}</b> ${off?`<s class="m">${R(p.mrp)}</s> <b class="g">${off}% off</b>`:''}</span><b class="m ${n<4?'r':'g'}">${n<1?'स्टॉक खत्म':n<4?`सिर्फ़ ${n} बचे`:n+' स्टॉक में'}</b></a>`};
+function home(){const s=D.set,end=Date.parse(s.saleEndsAt),all=D.products.filter(p=>p.visible_online!==false),cats=[...new Set(all.map(p=>p.category).filter(Boolean))];
+const list=all.filter(p=>(!cat||p.category===cat)&&[p.name,p.category,p.color,...sizes(p).map(z=>z.size)].join(' ').toLowerCase().includes(q));
+return`${online?'<b class="m g">● लाइव स्टॉक</b>':'<div class="card r">📴 सर्वर से जुड़ नहीं पाया — पिछली बार का स्टॉक</div>'}
+<div class="row sc">${['',...cats].map(c=>`<button data-a="cat" data-v="${esc(c)}" class="${c===cat?'on':''}">${esc(c||'सब')}</button>`).join('')}</div>
+${s.announcement?`<div class="card">📢 ${esc(s.announcement)}</div>`:''}${end>Date.now()?`<div class="card" style="background:#ffe500;color:#111"><b>🔥 ${esc(s.saleName||'सेल')} ⏰ <span id="cd" data-end="${end}"></span></b></div>`:''}
+${D.offers.map(o=>`<div class="card">🎁 <b>${esc(o.title)}</b><span class="m">${esc(o.subtitle)}</span></div>`).join('')}
+<div class="grid">${list.map(card).join('')}</div>${list.length?'':'<div class="card">अभी कोई सामान नहीं मिला</div>'}`}
+function product(id){const p=find(id);if(!p)return;return`<div class="row sc">${(p.photo_urls?.length?p.photo_urls:['']).map(u=>`<div style="flex:0 0 85%">${img(p,u)}</div>`).join('')}</div><div class="card"><b>${esc(p.name)}</b><span><b>${R(p.sell_price)}</b> <s class="m">${p.mrp>p.sell_price?R(p.mrp):''}</s></span><span class="m">${esc(p.color)} ${esc(p.description)}</span>
+<b>साइज़ दबाकर कार्ट में डालें</b><div class="row">${sizes(p).map(z=>`<button data-a="add" data-id="${+p.id}" data-z="${esc(z.size)}" ${z.qty<1?'disabled style="opacity:.4"':''}>${esc(z.size)} · ${+z.qty}</button>`).join('')}</div>
+<a class="p" href="#cart">कार्ट देखें 🛒</a>${total(p)?'':`<a class="w" href="${wa('यह सामान आने पर बताइए: '+p.name)}">🔔 आने पर बताएँ</a>`}</div>`}
+function cartView(){if(done)return`<div class="card"><b class="g">✅ ऑर्डर दर्ज: ${esc(done.code)}</b><span>अब नीचे वाला बटन दबाकर दुकान को WhatsApp भेजें।</span><a class="w" target="_blank" rel="noopener" href="${esc(done.url)}">WhatsApp पर ऑर्डर भेजें</a></div>`;
+cart=cart.filter(c=>!D.products.length||find(c.id));if(!cart.length)return'<div class="card">🛒 कार्ट खाली है<a class="p" href="#home">खरीदारी करें</a></div>';
+const s=D.set,me=load('me',{}),sub=cart.reduce((a,c)=>a+find(c.id)?.sell_price*c.qty,0),del=+s.freeDeliveryAbove&&sub>=+s.freeDeliveryAbove?0:+s.deliveryCharge||0;
+return cart.map((c,i)=>{const p=find(c.id);return`<div class="card row"><div style="width:64px">${img(p||{})}</div><span class="f">${esc(p?.name)} (${esc(c.size)})<br><b>${R(p?.sell_price*c.qty)}</b></span><button data-a="q" data-i="${i}" data-d="-1">−</button>${c.qty}<button data-a="q" data-i="${i}" data-d="1">+</button></div>`}).join('')+
+`<div class="card"><span>सामान ${R(sub)} + डिलीवरी ${del?R(del):'मुफ़्त'} = <b>${R(sub+del)}</b></span><span class="m">ऑफ़र की छूट ऑर्डर के अंतिम बिल में जुड़ती है</span></div>
+<form data-f="order">${[['name','नाम'],['phone','मोबाइल (10 अंक)'],['address','पूरा पता'],['village','गाँव / शहर'],['pincode','पिनकोड']].map(([n,l])=>`<input name="${n}" placeholder="${l}" aria-label="${l}" required value="${esc(me[n])}">`).join('')}
+<select name="payment_mode" aria-label="भुगतान"><option>COD</option><option>UPI</option></select><span class="m">🔒 डिलीवरी और धोखाधड़ी से बचाव के लिए आपका नाम, नंबर, पता और IP दुकान के पास दर्ज होता है। जानकारी इस फ़ोन में भी सेव रहती है।</span><button class="p">ऑर्डर करें</button></form>`}
+function orders(){return`<form data-f="track"><b>📦 ऑर्डर कहाँ पहुँचा?</b><input name="code" placeholder="ऑर्डर कोड MB-…" required value="${esc(load('last',''))}"><input name="phone" placeholder="मोबाइल" required value="${esc(load('me',{}).phone)}"><button class="p">देखें</button></form><div id="res"></div>`}
+function golu(){return chat.map(([w,t,l])=>`<div class="msg ${w==='me'?'me':''}">${esc(t)}${l?`<br><a class="g" href="${esc(wa(l))}" target="_blank" rel="noopener"><b>💬 दुकानदार से पूछें</b></a>`:''}</div>`).join('')+'<form data-f="chat" class="row" style="display:flex"><input name="t" class="f" placeholder="Golu से पूछें…" aria-label="संदेश" required><button class="w">➤</button></form>'}
+function answer(t){const x=t.toLowerCase(),s=D.set,has=r=>r.test(x);
+if(has(/इंसान|insaan|insan|human|robot|रोबोट|\bbot\b|\bai\b/))return['मैं Golu हूँ, इंसान नहीं, दुकान का AI सहायक 🙂 इंसान से बात करनी हो तो नीचे बटन दबाइए।',1];
+if(has(/वापस|बदल|return|exchange|refund|खराब|फटा|damage|kharab|wapas|badal|धोखा/))return['आपको दिक्कत हुई, माफ़ कीजिए 🙏 ऑर्डर कोड और सामान की फोटो दुकानदार को भेजिए, वही तय करेंगे।',1];
+if(has(/delivery|डिलीवरी|kab tak|कब तक|कब आ/))return[`डिलीवरी लगभग ${s.deliveryTime||'2-3'} दिन में। चार्ज ${+s.deliveryCharge?R(s.deliveryCharge):'मुफ़्त'}${+s.freeDeliveryAbove?`, ${R(s.freeDeliveryAbove)} से ऊपर मुफ़्त`:''}।`];
+if(has(/दुकान कहाँ|address|location|dukan|दुकान का पता/))return['हमारी दुकान: '+(s.shopAddress||'Jui Khurd, Bhiwani, Haryana')];
+if(has(/order|ऑर्डर|track/))return['नीचे "ऑर्डर" में कोड और मोबाइल नंबर डालिए, स्थिति दिख जाएगी।',1];
+if(has(/payment|upi|cod|cash|भुगतान|पैसे कैसे/))return['COD (सामान मिलने पर) या UPI, दोनों चलते हैं।'];
+if(has(/offer|ऑफर|ऑफ़र|discount|छूट|सस्ता/)&&D.offers.length)return[D.offers.map(o=>'🎁 '+o.title).join('\n')];
+const hit=D.products.filter(p=>p.visible_online!==false&&[p.name,p.category,p.color].join(' ').toLowerCase().split(/\s+/).some(w=>w.length>2&&x.includes(w)));
+if(hit.length)return[hit.slice(0,4).map(p=>`${p.name}: ${R(p.sell_price)}, ${total(p)?'साइज़ '+sizes(p).filter(z=>z.qty>0).map(z=>z.size).join(', '):'स्टॉक खत्म'}`).join('\n')];
+return['यह मुझे पक्का नहीं पता 🤔 दुकानदार से पूछ लीजिए।',1]}
+/* ओनर */
+const tiles=[['stock','📦','स्टॉक'],['add','➕','नया माल'],['bill','🧾','बिल'],['khata','📒','उधार'],['exp','💸','खर्च'],['report','📊','रिपोर्ट'],['offer','🎁','ऑफ़र'],['set','⚙️','सेटिंग']];
+const F=(id,fields,btn,extra='')=>`<form data-f="${id}">${fields.map(([n,l,t='text',v=''])=>`<label class="m">${l}<input name="${n}" type="${t}" value="${esc(v)}" ${t==='number'?'step="any" min="0"':''}></label>`).join('')}${extra}<button class="p">${btn}</button></form>`;
+function owner(page){if(!load('auth'))return F('login',[['email','📧 ईमेल','email'],['password','🔑 पासवर्ड','password']],'लॉगिन');
+if(!page)return`<div class="tiles">${tiles.map(([h,i,l])=>`<a href="#owner/${h}"><i>${i}</i>${l}</a>`).join('')}</div>${load('queue',[]).length?`<div class="card r">⏳ ${load('queue',[]).length} स्टॉक बदलाव सिंक होना बाकी<button data-a="sync">अभी सिंक करें</button></div>`:''}<a class="card" href="#home">👁️ ग्राहक को कैसा दिखता है</a>`;
+const s=D.set;
+if(page==='stock')return D.products.map(p=>`<div class="card"><div class="row"><div style="width:72px">${img(p)}</div><b class="f">${esc(p.name)}<br><span class="${total(p)<4?'r':'g'}">${total(p)} पीस</span></b><button data-a="hide" data-id="${+p.id}" aria-label="ग्राहक से छुपाएँ या दिखाएँ">${p.visible_online===false?'🙈':'👁️'}</button></div>${sizes(p).map(z=>`<div class="row"><b class="f">${esc(z.size)}: ${+z.qty}</b>${[-1,1].map(d=>`<button data-a="st" data-id="${+p.id}" data-z="${esc(z.size)}" data-d="${d}">${d>0?'+1':'−1'}</button>`).join('')}</div>`).join('')}</div>`).join('')||'<div class="card">पहले ➕ नया माल जोड़ें</div>';
+if(page==='add')return F('add',[['name','👕 नाम'],['category','🗂️ श्रेणी'],['color','🎨 रंग'],['sizes','📏 साइज़:गिनती','text','S:2, M:5, L:3'],['sell','🏷️ बेचने का दाम','number'],['mrp','MRP','number'],['cost','🛒 खरीद दाम (सिर्फ़ आपको)','number'],['description','📝 विवरण']],'माल जोड़ें','<label class="m">📷 फोटो<input name="photo" type="file" accept="image/*"></label>');
+if(page==='bill'){const last=load('sales',[]).at(-1);return`<form data-f="line"><select name="item" aria-label="सामान">${D.products.flatMap(p=>sizes(p).filter(z=>z.qty>0).map(z=>`<option value="${+p.id}|${esc(z.size)}">${esc(p.name)} (${esc(z.size)}) ${R(p.sell_price)}</option>`)).join('')}</select><input name="qty" type="number" min="1" value="1" aria-label="गिनती"><button>➕ बिल में जोड़ें</button></form>
+${lines.length?`<div class="card">${lines.map(l=>`<span>${esc(l.name)} (${esc(l.size)}) × ${l.qty} = ${R(l.price*l.qty)}</span>`).join('')}<b>कुल ${R(lines.reduce((a,l)=>a+l.price*l.qty,0))}</b></div>${F('bill',[['name','ग्राहक का नाम'],['phone','मोबाइल','tel']],'बिल बनाएँ','<select name="pay" aria-label="भुगतान"><option>नकद</option><option>UPI</option><option>उधार</option></select>')}`:''}
+${last?`<div class="card"><b>पिछला बिल — Mini Bazaar</b><span class="m">${new Date(last.t).toLocaleString('hi-IN')} ${esc(last.name)}</span>${last.lines.map(l=>`<span>${esc(l.name)} (${esc(l.size)}) × ${l.qty} = ${R(l.price*l.qty)}</span>`).join('')}<b>${R(last.total)} · ${esc(last.pay)}</b><a class="w noprint" target="_blank" href="${esc(wa(`Mini Bazaar बिल\n${last.lines.map(l=>`${l.name} ${l.size} × ${l.qty} = ${R(l.price*l.qty)}`).join('\n')}\nकुल ${R(last.total)}\nधन्यवाद 🙏`,last.phone))}">WhatsApp बिल</a><button class="noprint" data-a="print">🖨️ प्रिंट / PDF</button></div>`:''}`}
+if(page==='khata'){const k=load('khata',[]),bal={};k.forEach(e=>{const b=bal[e.name]??={v:0,phone:''};b.v+=e.amt;b.phone=e.phone||b.phone});return F('khata',[['name','👤 नाम'],['phone','मोबाइल','tel'],['amt','₹ रकम','number']],'सेव करें','<select name="type" aria-label="प्रकार"><option value="1">🔴 उधार दिया</option><option value="-1">🟢 पैसे मिले</option></select>')+Object.entries(bal).map(([n,b])=>`<div class="card row"><span class="f">${esc(n)}<br><b class="${b.v>0?'r':'g'}">${R(b.v)}</b></span>${b.v>0?`<a class="w" target="_blank" href="${esc(wa(`नमस्ते ${n} जी, Mini Bazaar का ${R(b.v)} बकाया है। समय मिले तो जमा कर दीजिए 🙏`,b.phone))}">याद दिलाएँ</a>`:''}</div>`).join('')}
+if(page==='exp')return F('exp',[['title','किस पर खर्च'],['amt','₹ रकम','number']],'खर्च जोड़ें')+load('exp',[]).slice(-20).reverse().map(e=>`<div class="card">${esc(e.title)} — <b>${R(e.amt)}</b></div>`).join('');
+if(page==='report'){const sales=load('sales',[]),ex=load('exp',[]);return[['आज',new Date().setHours(0,0,0,0)],['इस महीने',new Date(new Date().setDate(1)).setHours(0,0,0,0)]].map(([l,from])=>{const sl=sales.filter(x=>x.t>=from),sum=sl.reduce((a,x)=>a+x.total,0),gp=sl.reduce((a,x)=>a+x.lines.reduce((b,i)=>b+(i.cost?(i.price-i.cost)*i.qty:0),0),0),e=ex.filter(x=>x.t>=from).reduce((a,x)=>a+x.amt,0);return`<div class="card"><b>${l}</b><span>🧾 ${sl.length} बिल · बिक्री <b>${R(sum)}</b></span><span>📈 माल पर मुनाफ़ा ${R(gp)} · 💸 खर्च ${R(e)}</span><b class="${gp<e?'r':'g'}">शुद्ध ${R(gp-e)}</b></div>`}).join('')+`<div class="card"><b>⚠️ कम स्टॉक</b>${D.products.filter(p=>total(p)<4).map(p=>`<span>${esc(p.name)} — ${total(p)}</span>`).join('')||'सब ठीक'}</div><button data-a="backup">💾 बैकअप डाउनलोड</button><label class="card">♻️ बैकअप वापस लाएँ<input id="restore" type="file" accept=".json"></label>`}
+if(page==='offer')return F('offer',[['title','🎁 ऑफ़र का नाम'],['subtitle','विवरण'],['value','कितना','number']],'ऑफ़र चालू करें','<select name="kind" aria-label="प्रकार"><option value="percent">% छूट</option><option value="flat">₹ छूट</option></select>')+D.offers.map(o=>`<div class="card row"><b class="f">${esc(o.title)}</b><button data-a="off" data-id="${+o.id}">बंद करें</button></div>`).join('');
+if(page==='set')return F('set',[['whatsappNumber','💬 दुकान का WhatsApp','tel',s.whatsappNumber],['shopAddress','📍 पता','text',s.shopAddress],['deliveryCharge','🚚 डिलीवरी चार्ज','number',s.deliveryCharge],['freeDeliveryAbove','इतने से ऊपर मुफ़्त','number',s.freeDeliveryAbove],['deliveryTime','दिन','text',s.deliveryTime],['announcement','📢 सूचना','text',s.announcement],['saleName','🔥 सेल का नाम','text',s.saleName],['saleEndsAt','⏰ सेल खत्म','datetime-local',Date.parse(s.saleEndsAt)?new Date(Date.parse(s.saleEndsAt)-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,16):'']],'सेव करें')+F('pass',[['email','नया ईमेल (खाली = वही)','email'],['password','नया पासवर्ड (कम से कम 8)','password']],'लॉगिन बदलें')+'<button data-a="logout">🚪 लॉगआउट</button>'}
+function render(){const [page,arg]=location.hash.slice(1).split('/'),own=page==='owner';document.body.classList.toggle('own',own);
+app.innerHTML=(own?owner(arg):page==='p'?product(arg):page==='cart'?cartView():page==='orders'?orders():page==='golu'?golu():'')||home();
+const n=cart.reduce((a,c)=>a+c.qty,0);$('nav').innerHTML=(own?[['owner','🏠','होम'],['owner/stock','📦','स्टॉक'],['owner/bill','🧾','बिल'],['owner/report','📊','रिपोर्ट']]:[['home','🏠','होम'],['golu','💬','Golu'],['cart','🛒','कार्ट'+(n?` (${n})`:'')],['orders','📦','ऑर्डर'],['owner','👤','ओनर']]).map(([h,i,l])=>`<a href="#${h}"><i>${i}</i>${l}</a>`).join('');tick()}
+function tick(){const e=$('#cd');if(!e)return;let s=Math.max(0,(e.dataset.end-Date.now())/1000|0);e.textContent=`${s/86400|0} दिन ${s%86400/3600|0} घं ${s%3600/60|0} मि ${s%60} से`}
+const act={cat:d=>{cat=d.v},print:()=>print(),sync:flush,logout:()=>{localStorage.removeItem('mb_auth')},
+add:d=>{done=null;const c=cart.find(c=>c.id==d.id&&c.size===d.z),have=left(find(d.id),d.z);if((c?.qty||0)>=have)return toast('इतना ही स्टॉक है');c?c.qty++:cart.push({id:+d.id,size:d.z,qty:1});save('cart',cart);toast('कार्ट में जुड़ गया ✅')},
+q:d=>{const c=cart[d.i],n=c.qty+ +d.d;if(n>left(find(c.id),c.size))return toast('इतना ही स्टॉक है');c.qty=n;cart=cart.filter(x=>x.qty>0);save('cart',cart)},
+st:d=>move(+d.id,d.z,+d.d),
+hide:async d=>{const p=find(d.id),v=p.visible_online===false;await write('mb_products?id=eq.'+ +d.id,'PATCH',{visible_online:v});p.visible_online=v},
+off:async d=>{await write('mb_offers?id=eq.'+ +d.id,'PATCH',{active:false});await refresh()},
+backup:()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(Object.fromEntries(['sales','khata','exp','queue'].map(k=>[k,load(k,[])])))],{type:'application/json'}));a.download='mini-bazaar-backup.json';a.click()}};
+const push=(k,v)=>save(k,[...load(k,[]),{t:Date.now(),...v}]);
+async function shrink(file){const b=await createImageBitmap(file),k=Math.min(1,600/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.72)}
+const submit={
+async order(o){if(!/^[6-9]\d{9}$/.test(o.phone))throw Error('सही 10 अंकों का मोबाइल नंबर डालें');save('me',o);
+let ip='';try{ip=(await(await fetch('https://api.ipify.org?format=json')).json()).ip}catch{}
+const abc='ABCDEFGHJKMNPQRSTUVWXYZ23456789',r8=[...crypto.getRandomValues(new Uint8Array(8))].map(n=>abc[n%abc.length]).join(''),code=`MB-${1000+Math.random()*9000|0}-${r8}`;
+const r=await rpc('mb_place_order',{p_order:{order_code:code,...o,note:ip?`[IP ${ip}]`:''},p_items:cart.map(c=>({product_id:c.id,size:c.size,qty:c.qty}))});
+const oc=r?.order_code||code,base=location.href.split('#')[0];
+done={code:oc,url:wa(`🛍️ नया ऑर्डर ${oc}\n${cart.map(c=>`• ${find(c.id)?.name} (${c.size}) × ${c.qty}\nफोटो: ${base}#p/${c.id}`).join('\n')}\n${r?.grand_total?'कुल: '+R(r.grand_total)+'\n':''}${o.name}, ${o.phone}\n${o.address}, ${o.village} - ${o.pincode}\nभुगतान: ${o.payment_mode}`)};
+save('last',oc);cart=[];save('cart',cart);await refresh();render()},
+async track(o){const r=await rpc('mb_track_order',{p_code:o.code.trim().toUpperCase(),p_phone:o.phone});$('#res').innerHTML=r?.order_code?`<div class="card"><b>${esc(r.order_code)}: ${esc(r.status)}</b>${(r.items||[]).map(i=>`<span>${esc(i.name)} (${esc(i.size)}) × ${+i.qty}</span>`).join('')}<b>${R(r.grand_total)}</b></div>`:'<div class="card">ऑर्डर नहीं मिला। कोड और नंबर जाँचें।</div>'},
+chat(o){const[a,h]=answer(o.t);chat.push(['me',o.t],['bot',a,h?'Mini Bazaar, मेरा सवाल: '+o.t:'']);render();scrollTo(0,1e6)},
+async login(o){await auth(o);await refresh();flush();render()},
+async add(o){const ss=o.sizes.split(',').map(x=>x.split(':')).filter(x=>x[0].trim()).map(([s,n])=>({size:s.trim().toUpperCase(),qty:Math.max(0,parseInt(n)||0)}));
+if(!o.name.trim()||!+o.sell||!ss.length)throw Error('नाम, दाम और साइज़ ज़रूरी हैं');
+const [p]=await write('mb_products','POST',{name:o.name.trim(),category:o.category.trim(),color:o.color,description:o.description,sell_price:+o.sell,mrp:+o.mrp||+o.sell,size_stock:ss,size:ss.map(z=>z.size).join(','),qty:total({size_stock:ss}),visible_online:true,photo_urls:o.photo.size?[await shrink(o.photo)]:[]});
+save('cost',{...load('cost',{}),[p.id]:+o.cost||0});await refresh();toast('माल जुड़ गया, ग्राहक को दिखेगा ✅');location.hash='owner/stock'},
+line(o){if(!o.item)return;const i=o.item.indexOf('|'),id=+o.item.slice(0,i),z=o.item.slice(i+1),p=find(id),n=parseInt(o.qty),used=lines.filter(l=>l.id===id&&l.size===z).reduce((a,l)=>a+l.qty,0);if(!(n>0)||n+used>left(p,z))throw Error('इतना स्टॉक नहीं है');lines.push({id,size:z,qty:n,name:p.name,price:+p.sell_price,cost:load('cost',{})[id]||0});render()},
+bill(o){if(o.pay==='उधार'&&!o.name.trim())throw Error('उधार के लिए नाम डालें');const sum=lines.reduce((a,l)=>a+l.price*l.qty,0);push('sales',{...o,lines,total:sum});if(o.pay==='उधार')push('khata',{name:o.name.trim(),phone:o.phone,amt:sum});lines.forEach(l=>move(l.id,l.size,-l.qty));lines=[];render()},
+khata(o){if(!o.name.trim()||!+o.amt)throw Error('नाम और रकम डालें');push('khata',{name:o.name.trim(),phone:o.phone,amt:o.amt*o.type});render()},
+exp(o){if(!o.title||!+o.amt)throw Error('खर्च और रकम डालें');push('exp',{title:o.title,amt:+o.amt});render()},
+async offer(o){if(!o.title)throw Error('नाम डालें');await write('mb_offers','POST',{title:o.title,subtitle:o.subtitle,kind:o.kind,value:+o.value||0,active:true});await refresh();render()},
+async set(o){if(o.saleEndsAt)o.saleEndsAt=new Date(o.saleEndsAt).toISOString();await write('mb_settings?on_conflict=key','POST',Object.entries(o).map(([key,value])=>({key,value})));await refresh();toast('सेव हो गया ✅')},
+async pass(o){const b={};if(o.email)b.email=o.email;if(o.password){if(o.password.length<8)throw Error('पासवर्ड कम से कम 8 अक्षर');b.password=o.password}await api('/auth/v1/user',{method:'PUT',body:JSON.stringify(b)},await token());toast(o.email?'बदल गया। नया ईमेल इनबॉक्स से पुष्टि करें':'पासवर्ड बदल गया ✅')}};
+app.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;try{await act[b.dataset.a](b.dataset);if(b.dataset.a!=='print')render()}catch(x){toast(x.message)}});
+app.addEventListener('submit',async e=>{e.preventDefault();const f=e.target,b=f.querySelector('button');b.disabled=true;try{await submit[f.dataset.f](Object.fromEntries(new FormData(f)))}catch(x){toast(x.message)}b.disabled=false});
+app.addEventListener('change',async e=>{if(e.target.id!=='restore')return;try{const d=JSON.parse(await e.target.files[0].text());for(const k of['sales','khata','exp'])if(Array.isArray(d[k]))save(k,d[k]);toast('बैकअप लौट आया ✅')}catch{toast('यह बैकअप फ़ाइल सही नहीं है')}});
+$('#q').oninput=e=>{q=e.target.value.toLowerCase();if(!['','#home'].includes(location.hash))location.hash='home';render()};
+onhashchange=async()=>{if(!location.hash.startsWith('#cart'))done=null;render();scrollTo(0,0);if(location.hash==='#owner'){await refresh();render()}};
+addEventListener('online',async()=>{await flush();await refresh()});
+setInterval(tick,1000);setInterval(async()=>{if(document.hidden||!/^(#home|#p\/.*|)$/.test(location.hash))return;await refresh();render()},20000);
+render();refresh().then(()=>{render();flush()});
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
