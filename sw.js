@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mini-bazaar-web-v2';
+const CACHE_NAME = 'mini-bazaar-web-v4';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -9,10 +9,14 @@ const CORE_ASSETS = [
   './app.js',
   './manifest.webmanifest'
 ];
+const OPTIONAL_ASSETS = ['./i18n.json', './chat_local_note.json'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await cache.addAll(CORE_ASSETS);
+      await Promise.allSettled(OPTIONAL_ASSETS.map((u) => cache.add(u)));
+    }).then(() => self.skipWaiting())
   );
 });
 
